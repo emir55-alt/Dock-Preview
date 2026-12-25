@@ -1,0 +1,11 @@
+name: I have an idea
+description: Something you miss
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do that you can't do now?
+      description: The situation helps more than the solution.
+    validations:
+      required: true

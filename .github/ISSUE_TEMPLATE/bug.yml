@@ -1,0 +1,28 @@
+name: Something is broken
+description: The owl did something wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: One sentence is fine. Please check screenshots for private things before you attach them, this page is public.
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Which app's windows?
+      placeholder: Finder, minimized window
+  - type: input
+    id: mac
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 26.1, MacBook Air M3, one external monitor
+    validations:
+      required: true
+  - type: dropdown
+    id: dock
+    attributes:
+      label: Where is your Dock?
+      options: [Bottom, Left, Right]
