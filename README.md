@@ -20,8 +20,10 @@
   <img src="pictures/film.webp" width="100%" alt="The cursor moves along the Dock. A glass panel with four postcards opens above the icon, and resting on Tokyo shows that window in full size at its place on the screen.">
 </p>
 
+https://github.com/user-attachments/assets/5011fb72-6cef-42fd-9da2-e326f7571bcf
+
 <p align="center">
-  <sub>The <a href="https://github.com/emir55-alt/Dock-Preview/releases/latest">full film with sound</a> is attached to the release. The Dock and the cursor in it are drawn. The panels and previews are the app itself, running.</sub>
+  <sub>Turn the sound on. The Dock and the cursor in the film are drawn. The panels and previews are the app itself, running.</sub>
 </p>
 
 Windows has shown little window pictures above the taskbar since Vista. On the Mac, the Dock shows you a dot. The dot means: yes, this app is open. How many windows? Which ones? Where? The dot does not want to talk about it.
