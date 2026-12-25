@@ -88,9 +88,10 @@ enum AXWindowCache {
            AXObserverCreate(pid, { _, el, _, _ in
                var pid: pid_t = 0
                guard AXUIElementGetPid(el, &pid) == .success else { return }
-               MainActor.assumeIsolated { AXWindowCache.remember(pids: [pid]) }
+               MainActor.assumeIsolated { AXWindowCache.remember(pids: [pid]); Switcher.shared.noteFrontSoon() }
            }, &made) == .success, let made,
            AXObserverAddNotification(made, el, "AXWindowCreated" as CFString, nil) == .success {
+            AXObserverAddNotification(made, el, "AXFocusedWindowChanged" as CFString, nil)   // for the order in the ⌘Tab bar
             CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(made), .commonModes)
             watched[pid] = made
             remember(pids: [pid])

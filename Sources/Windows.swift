@@ -9,16 +9,18 @@ struct WinInfo {
     let frame: CGRect   // points, y down from the top edge of the main screen
     var state: WinState = .visible
     var fullscreen = false
+    var pid: pid_t = 0
 }
 
 /// Windows of an app: first the visible ones on the current Space (front to back), then those on other Spaces
 /// (fullscreen too), then minimized ones. At most `limit` in total. Fast, without ScreenCaptureKit.
-func listWindows(pid: pid_t, limit: Int = 12) -> [WinInfo] {
+func listWindows(pid: pid_t, limit: Int = 12) -> [WinInfo] { listWindows(pids: [pid], limit: limit) }
+func listWindows(pids: Set<pid_t>, limit: Int) -> [WinInfo] {
     guard let arr = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] else { return [] }
     var out: [WinInfo] = []
     for d in arr {
-        guard (d["kCGWindowOwnerPID"] as? Int).map({ pid_t($0) }) == pid,
+        guard let pid = (d["kCGWindowOwnerPID"] as? Int).map({ pid_t($0) }), pids.contains(pid),
               (d["kCGWindowLayer"] as? Int) == 0,
               ((d["kCGWindowAlpha"] as? Double) ?? 1) > 0.01,
               let num = d["kCGWindowNumber"] as? Int,
@@ -30,7 +32,7 @@ func listWindows(pid: pid_t, limit: Int = 12) -> [WinInfo] {
         // A save dialog is a window of its own too, but belongs to the one it is attached to.
         if let f = SkyLight.flags(CGWindowID(num)), !f.real, rect.height < 100 || SkyLight.isAttached(CGWindowID(num)) { continue }
         out.append(WinInfo(id: CGWindowID(num), title: (d["kCGWindowName"] as? String) ?? "", frame: rect,
-                           fullscreen: SkyLight.flags(CGWindowID(num))?.fullscreen ?? false))
+                           fullscreen: SkyLight.flags(CGWindowID(num))?.fullscreen ?? false, pid: pid))
         if out.count == limit { break }
     }
     guard out.count < limit,
@@ -38,7 +40,7 @@ func listWindows(pid: pid_t, limit: Int = 12) -> [WinInfo] {
     let seen = Set(out.map(\.id))
     var other: [WinInfo] = [], mini: [WinInfo] = []
     for d in all {
-        guard (d["kCGWindowOwnerPID"] as? Int).map({ pid_t($0) }) == pid,
+        guard let pid = (d["kCGWindowOwnerPID"] as? Int).map({ pid_t($0) }), pids.contains(pid),
               (d["kCGWindowLayer"] as? Int) == 0,
               (d["kCGWindowIsOnscreen"] as? Bool) != true,
               let num = d["kCGWindowNumber"] as? Int, !seen.contains(CGWindowID(num)),
@@ -47,7 +49,7 @@ func listWindows(pid: pid_t, limit: Int = 12) -> [WinInfo] {
               rect.width >= 100, rect.height >= 60,
               let f = SkyLight.flags(CGWindowID(num)), f.real else { continue }   // ghost windows end here
         let w = WinInfo(id: CGWindowID(num), title: (d["kCGWindowName"] as? String) ?? "", frame: rect,
-                        state: f.minimized ? .minimized : .otherSpace, fullscreen: f.fullscreen)
+                        state: f.minimized ? .minimized : .otherSpace, fullscreen: f.fullscreen, pid: pid)
         if f.minimized { if !f.orderedIn { mini.append(w) } }
         else if f.orderedIn { other.append(w) }
     }

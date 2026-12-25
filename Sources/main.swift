@@ -91,7 +91,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         let alert = NSAlert(), login = NSButton(checkboxWithTitle: "Open at login", target: nil, action: nil)
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         alert.messageText = ax && sc ? "Dock Preview is running" : "Dock Preview needs your permission"
-        alert.informativeText = ax && sc ? "Point at an app in the Dock to see its windows."
+        alert.informativeText = ax && sc ? "Point at an app in the Dock to see its windows, or hold ⌘ and press Tab to see them all."
             : "Turn on Dock Preview in System Settings > Privacy & Security under \([ax ? nil : "Accessibility", sc ? nil : "Screen & System Audio Recording"].compactMap(\.self).joined(separator: " and ")), then quit it and open it again."
         alert.accessoryView = login
         alert.addButton(withTitle: "Done"); alert.addButton(withTitle: "Quit Dock Preview")
@@ -118,10 +118,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.runningApplications.forEach { AXWindowCache.watch($0.processIdentifier) }
             for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
                 nc.addObserver(forName: name, object: nil, queue: .main) { _ in
-                    MainActor.assumeIsolated { AXWindowCache.rememberVisible() }
+                    MainActor.assumeIsolated { AXWindowCache.rememberVisible(); Switcher.shared.noteFrontSoon() }
                 }
             }
             AXWindowCache.rememberVisible(delay: 0)
+            Switcher.shared.noteFrontSoon()
+            if !CmdTab.start() { log("⌘Tab: event tap not allowed") }
         }
         if AXIsProcessTrusted() && CGPreflightScreenCaptureAccess() { timer?.invalidate(); timer = nil }
     }

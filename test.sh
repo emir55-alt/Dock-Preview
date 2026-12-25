@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Checks Sources/Layout.swift without a screen: nothing overlaps, nothing sticks out, pictures keep their shape.
+# Checks Sources/Layout.swift and Sources/SwitcherLayout.swift without a screen: nothing overlaps, nothing sticks out, pictures keep their shape.
 set -euo pipefail
 cd "${0:A:h}"; tmp=$(mktemp -d); trap 'rm -r "$tmp"' EXIT
 cat > "$tmp/main.swift" <<'S'
@@ -20,6 +20,20 @@ for screen in [CGSize(width: 1512, height: 982), CGSize(width: 1280, height: 800
     }
     print(screen, (1...12).map { n in let l = Layout(windows: Array(repeating: wide, count: n), screen: screen); return "\(n): picture \(Int(l.images[0].width))x\(Int(l.images[0].height)) panel \(Int(l.size.width))x\(Int(l.size.height))" }.joined(separator: "\n  "), separator: "\n  ")
 }
+// ⌘Tab bar
+for screen in [CGSize(width: 1512, height: 982), CGSize(width: 1280, height: 800), CGSize(width: 3440, height: 1440)] {
+    for kind: [CGFloat?] in [[1.6], [0.8], [7.5], [nil], [1.6, 0.8, nil, 7.5]] {
+        for n in 1...80 {
+            let l = SwitcherLayout(ratios: (0..<n).map { kind[$0 % kind.count] }, screen: screen), all = CGRect(origin: .zero, size: l.size)
+            precondition(l.cards.count == n && l.size.width <= screen.width * 0.9 + 1 && l.size.height <= screen.height * 0.9, "bar too big: \(screen) \(n) \(l.size)")
+            for i in 0..<n {
+                precondition(all.contains(l.cards[i].insetBy(dx: -8, dy: -8)) && l.labelY[i] + SwitcherLayout.label < l.size.height, "sticks out: \(n) \(i)")
+                for j in 0..<i { precondition(!l.cards[i].insetBy(dx: -8, dy: -8).intersects(l.cards[j]), "overlaps: \(n) \(i) \(j)") }
+            }
+        }
+    }
+    print("⌘Tab", screen, [1, 5, 12, 30, 80].map { n in let l = SwitcherLayout(ratios: Array(repeating: 1.6, count: n), screen: screen); return "\(n): picture \(Int(l.cards[0].width))x\(Int(l.cards[0].height)) bar \(Int(l.size.width))x\(Int(l.size.height))" }.joined(separator: "\n  "), separator: "\n  ")
+}
 print("ok")
 S
-swiftc Sources/Layout.swift "$tmp/main.swift" -o "$tmp/t"; "$tmp/t"
+swiftc Sources/Layout.swift Sources/SwitcherLayout.swift "$tmp/main.swift" -o "$tmp/t"; "$tmp/t"

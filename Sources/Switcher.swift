@@ -1,0 +1,193 @@
+import AppKit
+
+/// The ⌘Tab bar: all windows instead of just app icons, the last used one first.
+@MainActor
+final class Switcher {
+    static let shared = Switcher()
+
+    private let panel = SwitcherPanel()
+    private var items: [SwitcherItem] = []
+    private var selected = 0
+    private var isOpen = false
+    private var recent: [CGWindowID] = []           // last used first
+    private var images: [CGWindowID: CGImage] = [:]  // from last time, shown at once
+    private var showWork: DispatchWorkItem?
+    private var captureTask: Task<Void, Never>?
+    private var watchdog: Timer?
+    private var mouseStart = CGPoint.zero
+    private var notePending = false
+    var screen: () -> NSScreen? = { NSScreen.main }                                                       // tests: another screen
+    var commandHeld = { CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand) }          // tests: no keyboard
+
+    init() {
+        panel.onPoint = { [weak self] i in
+            guard let self, isOpen, i != selected, hypot(NSEvent.mouseLocation.x - mouseStart.x, NSEvent.mouseLocation.y - mouseStart.y) > 3 else { return }
+            choose(i)
+        }
+        panel.onPick = { [weak self] i in
+            guard let self, isOpen else { return }
+            choose(i); CmdTab.close(); commit()
+        }
+    }
+
+    // MARK: Order
+
+    /// Remembers what is in front after the app, Space or window changed. Waits a moment until the window order has settled.
+    func noteFrontSoon() {
+        guard !notePending else { return }
+        notePending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { MainActor.assumeIsolated { self.notePending = false; self.noteFront() } }
+    }
+    @discardableResult
+    private func noteFront() -> CGWindowID? {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              let w = listWindows(pid: pid, limit: 1).first, w.state == .visible else { return nil }
+        touch(w.id)
+        return w.id
+    }
+    private func touch(_ id: CGWindowID) {
+        guard recent.first != id else { return }
+        recent.removeAll { $0 == id }
+        recent.insert(id, at: 0)
+        if recent.count > 200 { recent.removeLast() }
+    }
+
+    private func collect() -> [SwitcherItem] {
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }
+        let byPID = Dictionary(apps.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
+        let wins = listWindows(pids: Set(byPID.keys), limit: .max)
+        let rank = Dictionary(uniqueKeysWithValues: recent.enumerated().map { ($1, $0) })
+        let sorted = wins.enumerated().sorted { (rank[$0.element.id] ?? 1000 + $0.offset) < (rank[$1.element.id] ?? 1000 + $1.offset) }.map(\.element)
+        let live = Set(wins.map(\.id)), busy = Set(wins.map(\.pid))
+        images = images.filter { live.contains($0.key) }
+        return sorted.compactMap { w in byPID[w.pid].map { SwitcherItem(app: $0, win: w) } }
+            + apps.filter { !busy.contains($0.processIdentifier) }.map { SwitcherItem(app: $0, win: nil) }
+    }
+
+    // MARK: Keys
+
+    func handle(_ k: CmdTab.Key) {
+        switch k {
+        case .tab(let back, let repeated): if isOpen { step(back ? -1 : 1, wrap: !repeated) } else { open(back: back) }
+        case .left: step(-1, wrap: true)
+        case .right: step(1, wrap: true)
+        case .cancel: close()
+        case .close: closeSelected()
+        case .release: commit()
+        }
+    }
+
+    private func open(back: Bool) {
+        let front = noteFront()
+        items = collect()
+        guard !items.isEmpty, let screen = screen() else { CmdTab.close(); return }
+        isOpen = true
+        let next = items.count > 1 && front != nil && items[0].win?.id == front ? 1 : 0
+        selected = back ? items.count - 1 : next
+        mouseStart = NSEvent.mouseLocation
+        capture(screen)
+        // A quick tap only switches, without the bar flashing up (like Apple's).
+        let work = DispatchWorkItem { MainActor.assumeIsolated {
+            self.panel.fill(self.items, selected: self.selected, on: screen, images: self.images)
+            self.panel.appear()
+        } }
+        showWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+        // If the release of ⌘ gets lost, the bar would stay open and swallow every key.
+        var missing = 0
+        watchdog = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                missing = self.commandHeld() ? 0 : missing + 1
+                if missing >= 2 { CmdTab.close(); self.commit() }
+            }
+        }
+    }
+
+    private func capture(_ screen: NSScreen) {
+        let h = 200 * screen.backingScaleFactor   // the tallest picture in the bar
+        var wins = items.compactMap(\.win)
+        if let w = items[selected].win { wins.removeAll { $0.id == w.id }; wins.insert(w, at: 0) }
+        let reqs = wins.map { ThumbRequest(id: $0.id, pixelWidth: Int(h * $0.frame.width / max(1, $0.frame.height)), pixelHeight: Int(h)) }
+        captureTask = Task { [weak self] in
+            await captureThumbs(reqs) { t in
+                guard let self else { return }
+                // Browsers drop the page content while their window can't be seen: keep the last good picture then.
+                if let old = self.images[t.id], self.items.contains(where: { $0.win?.id == t.id && $0.win?.state != .visible }), looksEmpty(t.image), !looksEmpty(old) { return }
+                self.images[t.id] = t.image
+                self.panel.setImage(t.image, for: t.id)
+            }
+        }
+    }
+
+    private func step(_ d: Int, wrap: Bool) {
+        guard isOpen, !items.isEmpty else { return }
+        let i = selected + d
+        guard wrap || items.indices.contains(i) else { return }   // a held key stops at the end
+        choose((i + items.count) % items.count)
+    }
+    private func choose(_ i: Int) {
+        selected = i
+        if panel.isVisible { panel.select(i, animated: true) }
+    }
+
+    private func close() {
+        guard isOpen else { return }
+        isOpen = false
+        showWork?.cancel(); showWork = nil
+        captureTask?.cancel(); captureTask = nil
+        watchdog?.invalidate(); watchdog = nil
+        if panel.isVisible { panel.vanish() }
+    }
+
+    private func commit() {
+        guard isOpen else { return }
+        let item = items.indices.contains(selected) ? items[selected] : nil
+        close()
+        guard let item else { return }
+        let pid = item.app.processIdentifier
+        if let w = item.win {
+            touch(w.id)
+            raiseWindow(id: w.id, pid: pid, dockItem: nil)
+        } else {
+            item.app.unhide()
+            AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXFrontmost" as CFString, kCFBooleanTrue)
+            item.app.activate()
+        }
+    }
+
+    /// W: closes the window, the bar stays open. If the app asks (unsaved changes), the window comes to the front.
+    private func closeSelected() {
+        guard isOpen, items.indices.contains(selected), let w = items[selected].win else { return }
+        let known = AXWindowCache.element(w.id).map { SendableElement(el: $0) }
+        Task {
+            let pressed = await pressClose(id: w.id, pid: w.pid, known: known)
+            var gone = false
+            for _ in 0..<12 where pressed && !gone {
+                gone = !listWindows(pid: w.pid, limit: .max).contains { $0.id == w.id }
+                if !gone { try? await Task.sleep(for: .milliseconds(80)) }
+            }
+            log("⌘Tab close id \(w.id): button \(pressed), gone \(gone)")
+            guard isOpen, let at = items.firstIndex(where: { $0.win?.id == w.id }) else { return }
+            guard gone else { selected = at; CmdTab.close(); commit(); return }
+            let current = items[selected].key
+            items = collect()
+            guard !items.isEmpty, let screen = screen() else { CmdTab.close(); close(); return }
+            selected = items.firstIndex { $0.key == current } ?? min(at, items.count - 1)
+            if panel.isVisible { panel.fill(items, selected: selected, on: screen, images: images) }
+        }
+    }
+}
+
+/// Almost a single color. Small leftovers (a browser's status line, for example) don't count.
+func looksEmpty(_ image: CGImage) -> Bool {
+    let n = 24; var px = [UInt8](repeating: 0, count: n * n * 4)
+    let ok = px.withUnsafeMutableBytes { b in
+        guard let c = CGContext(data: b.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        c.interpolationQuality = .medium
+        c.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
+        return true
+    }
+    let mid = (n / 2 * n + n / 2) * 4
+    let other = (0..<n * n).count { i in (0..<3).contains { abs(Int(px[i * 4 + $0]) - Int(px[mid + $0])) > 6 } }
+    return ok && other < n * n / 20
+}

@@ -41,6 +41,7 @@ The owl was hired because it can turn its head and look at every Space. It is no
 | "It's in fullscreen. Somewhere to the right. Or left." | • | Shows it, and one click takes you there. |
 | "I only want a quick look, not to switch." | • | Rest on the picture. Look. Move away. Nothing changed. |
 | "Close these three, keep that one." | • | Three clicks on three crosses. |
+| ⌘Tab. "No, the *other* Safari window." | Shows you one Safari. | Shows you both. |
 
 ## Install
 
@@ -49,10 +50,10 @@ You need a Mac with **Apple Silicon** and **macOS 26** or newer.
 1. **Download** `Dock-Preview.zip` from the [latest release](https://github.com/emir55-alt/Dock-Preview/releases/latest), unzip it and move **Dock Preview** into your Applications folder.
 2. **Open it once.** macOS will refuse, because the app is not notarized by Apple. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
 3. **Give it two permissions** when it asks, then quit and open it again:
-   - **Accessibility**, to know which Dock icon you point at and to bring windows to the front
+   - **Accessibility**, to know which Dock icon you point at, to bring windows to the front, and to notice when you press ⌘Tab
    - **Screen Recording**, to take the pictures of the windows
 
-That is all. Point at the Dock.
+That is all. Point at the Dock, or press ⌘Tab.
 
 If you'd rather not trust a stranger's zip, good instinct. [Build it yourself](#build-it-yourself), it is one command.
 
@@ -79,6 +80,12 @@ A cross appears when you point at a picture. Middle click works too. If the app 
 
 <img src="pictures/close.webp" width="100%" alt="The cursor is on the round close button in the corner of the Cappadocia picture.">
 
+### ⌘Tab, but with windows
+
+Apple's ⌘Tab shows you apps. Dock Preview puts its own bar there, made of the same clear glass, with a picture of every window from every app and every Space. The last one you used comes first, so a quick tap on ⌘Tab takes you back and forth between two windows, even if both belong to the same app.
+
+Keep ⌘ down and press W to close a window without leaving the bar. Apps without an open window sit at the end, as icons.
+
 ### Your Dock can live wherever it wants
 
 | Left | Right |
@@ -103,6 +110,11 @@ A cross appears when you point at a picture. Middle click works too. If the app 
 | Click a picture | That window comes to the front, from wherever it was |
 | Click the cross, or middle click | The window closes |
 | Move away | Everything is as it was |
+| ⌘Tab, quickly | Back to the window you used before |
+| Hold ⌘, press Tab | The bar with all windows. Tab again for the next one, ⇧Tab to go back, or use the arrow keys |
+| Let go of ⌘, or click a picture | That window comes to the front |
+| W, while the bar is open | The selected window closes, the bar stays |
+| Esc, while the bar is open | Nothing happened |
 | Open Dock Preview a second time | A small dialog with **Open at login** and **Quit** |
 
 There is no menu bar icon. Your menu bar is full enough.
@@ -117,7 +129,10 @@ Things I would want to know before I install something like this:
 - **It is not notarized.** That needs a paid Apple developer account. This is why macOS complains the first time.
 - **After an update, macOS may ask for the two permissions again.** If previews stop working after updating, remove Dock Preview from both lists in Privacy & Security and add it again.
 - **Tested on macOS 27.2.** It is built to run on macOS 26, but I have not run it there. Neither have I tried it with a second physical monitor. If you have either, [I would love to hear how it went](https://github.com/emir55-alt/Dock-Preview/issues).
-- **It shows up to 12 windows per app.** If you have more than 12, the owl is worried about you.
+- **It replaces Apple's ⌘Tab.** To do that, it sees your key presses while it runs. It only looks for ⌘Tab and the keys of the open bar, and keeps nothing. There is no switch for it yet: quit Dock Preview and Apple's ⌘Tab is back at once.
+- **In a password field you get Apple's ⌘Tab.** macOS hides the keyboard from other apps there, and that is a good thing.
+- **A browser window on another Space can look empty in the ⌘Tab bar.** Browsers throw their page away while nobody can see it. Dock Preview shows the last good picture, if it has one.
+- **It shows up to 12 windows per app above the Dock.** If you have more than 12, the owl is worried about you.
 - **No Intel version.**
 
 Found a bug, or miss something? [Open an issue](https://github.com/emir55-alt/Dock-Preview/issues/new/choose). One sentence is enough. If it made your day a bit easier, a star helps other people find it.
@@ -144,11 +159,15 @@ open "build/Dock Preview.app"
 | `Peek.swift` | The full-size preview |
 | `Glass.swift` | The panel shape with its arrow, one piece of glass |
 | `Layout.swift` | How big everything is |
+| `CmdTab.swift` | Catches ⌘Tab before the Dock does |
+| `Switcher.swift` | The order of the windows, switching and closing |
+| `SwitcherPanel.swift` | The ⌘Tab bar itself |
+| `SwitcherLayout.swift` | How big everything is in the ⌘Tab bar |
 | `Windows.swift` | Lists the windows of an app and takes the pictures |
 | `Space.swift` | The private part: minimized, fullscreen and other Spaces |
 | `AX.swift` | Accessibility: finding, raising and closing windows |
 
-`./test.sh` checks the layout maths: that the panel fits on the screen, and that pictures keep their proportions.
+`./test.sh` checks the layout maths: that the panel and the ⌘Tab bar fit on the screen, and that pictures keep their proportions.
 
 To watch what it is doing:
 
