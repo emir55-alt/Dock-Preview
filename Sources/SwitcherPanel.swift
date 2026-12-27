@@ -204,7 +204,7 @@ final class SwitcherPanel: NSPanel {
         var m = CATransform3DMakeTranslation(dx, dy, 0)
         m = CATransform3DScale(m, 0.9, 0.9, 1)
         m = CATransform3DTranslate(m, -dx, -dy, 0)
-        l.spring("transform", from: NSValue(caTransform3D: m), to: NSValue(caTransform3D: CATransform3DIdentity), stiffness: 380, damping: 26)
+        l.spring("transform", from: NSValue(caTransform3D: m), to: NSValue(caTransform3D: CATransform3DIdentity), stiffness: 440, damping: 42)   // no overshoot: the window has no margin for it
     }
 
     func vanish() {

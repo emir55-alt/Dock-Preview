@@ -64,6 +64,12 @@ final class Switcher {
             + apps.filter { !busy.contains($0.processIdentifier) }.map { SwitcherItem(app: $0, win: nil) }
     }
 
+    /// Filled once, unseen, shortly after launch: glass and app icons would otherwise slow down the first ⌘Tab.
+    func warm() {
+        guard !isOpen, !panel.isVisible, let screen = screen() else { return }
+        panel.fill(collect(), selected: -1, on: screen, images: [:])   // select nothing: VoiceOver would announce it
+    }
+
     // MARK: Keys
 
     func handle(_ k: CmdTab.Key) {

@@ -124,6 +124,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             AXWindowCache.rememberVisible(delay: 0)
             Switcher.shared.noteFrontSoon()
             if !CmdTab.start() { log("⌘Tab: event tap not allowed") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MainActor.assumeIsolated { Controller.shared.warm(); Switcher.shared.warm() } }
         }
         if AXIsProcessTrusted() && CGPreflightScreenCaptureAccess() { timer?.invalidate(); timer = nil }
     }

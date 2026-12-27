@@ -14,9 +14,10 @@ final class Controller {
     private var iconEl: AXUIElement?
     private var iconRect: CGRect = .zero
     private var edge: NSRectEdge = .minY   // screen edge with the Dock: bottom, left (minX) or right (maxX)
-    private var pendingShow: DispatchWorkItem?
+    private var pendingShow: Task<Void, Never>?
     private var hideWork: DispatchWorkItem?
     private var captureTask: Task<Void, Never>?
+    private var fetched: Set<CGWindowID> = []   // images already requested during the wait
     private var monitors: [Any] = []
     private var cache: [CGWindowID: CGImage] = [:]
     private var cacheOrder: [CGWindowID] = []
@@ -33,7 +34,7 @@ final class Controller {
               let url = axAttr(el, "AXURL") as? URL,
               (axAttr(el, "AXIsApplicationRunning") as? Bool) == true,
               let app = runningApp(for: url) else {
-            pendingShow?.cancel(); pendingShow = nil
+            cancelPending()
             if showingPID != nil { evaluate() } else { removeMonitorsIfIdle() }   // decide by geometry, don't hide blindly
             return
         }
@@ -52,17 +53,64 @@ final class Controller {
     private func retarget(pid: pid_t, el: AXUIElement) {
         hideWork?.cancel(); hideWork = nil
         if showingPID == pid { iconEl = el; followDock(); return }   // tick() pulls the frame and the panel along
-        pendingShow?.cancel(); pendingShow = nil
+        cancelPending()
         if showingPID != nil {
             present(pid: pid, el: el)                       // moving between icons: at once
         } else {
-            let w = DispatchWorkItem { [weak self] in
-                MainActor.assumeIsolated { self?.pendingShow = nil; self?.present(pid: pid, el: el) }
+            let start = ContinuousClock.now
+            pendingShow = Task { [weak self] in   // wait for intent
+                try? await Task.sleep(until: start + .milliseconds(50), tolerance: .zero)   // just passing by captures nothing
+                guard !Task.isCancelled else { return }
+                self?.prefetch(pid: pid, el: el)
+                try? await Task.sleep(until: start + .milliseconds(150), tolerance: .zero)
+                guard !Task.isCancelled, let self else { return }
+                pendingShow = nil
+                present(pid: pid, el: el)
             }
-            pendingShow = w
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: w)   // wait for intent
             installMonitors()
         }
+    }
+
+    private func cancelPending() {
+        guard let p = pendingShow else { return }
+        p.cancel(); pendingShow = nil
+        captureTask?.cancel(); captureTask = nil; fetched = []
+    }
+
+    // MARK: Images
+
+    /// Capture during the wait already: the images are then usually there before the panel.
+    private func prefetch(pid: pid_t, el: AXUIElement) {
+        let wins = listWindows(pid: pid)
+        guard !wins.isEmpty, let rect = axFrame(el), let (layout, scale) = arrange(wins, at: rect) else { return }
+        fetch(wins, layout, scale)
+    }
+
+    private func arrange(_ wins: [WinInfo], at rect: CGRect) -> (Layout, scale: CGFloat)? {
+        guard let screen = dockScreen(rect) else { return nil }
+        edge = dockEdge(on: screen)
+        var room = screen.frame.size
+        if edge != .minY { room.width -= rect.width }   // less room beside the Dock
+        return (Layout(windows: wins.map(\.frame.size), screen: room), screen.backingScaleFactor)
+    }
+
+    private func fetch(_ wins: [WinInfo], _ layout: Layout, _ scale: CGFloat) {
+        captureTask?.cancel()
+        fetched = Set(wins.map(\.id))
+        let reqs = zip(wins, layout.images).map { ThumbRequest(id: $0.id, pixelWidth: Int($1.width * scale), pixelHeight: Int($1.height * scale)) }
+        let hidden = Set(wins.filter { $0.state != .visible }.map(\.id))
+        captureTask = Task { [weak self] in
+            await captureThumbs(reqs) { t in self?.deliver(t, hidden: hidden.contains(t.id)) }
+        }
+    }
+
+    private func deliver(_ t: Thumb, hidden: Bool) {
+        // Browsers drop the page while their window is out of sight: keep the last good image then.
+        if hidden, let old = cache[t.id], looksEmpty(t.image), !looksEmpty(old) { return }
+        if cache[t.id] == nil { cacheOrder.append(t.id) }
+        cache[t.id] = t.image
+        if cacheOrder.count > 40 { cache[cacheOrder.removeFirst()] = nil }
+        panel.tiles.first { $0.info.id == t.id }?.setImage(t.image, animated: true)
     }
 
     // MARK: Showing
@@ -77,11 +125,7 @@ final class Controller {
         let running = NSRunningApplication(processIdentifier: pid)
         let appName = running?.localizedName ?? ""
         let appIcon = running?.icon
-        guard let screen = dockScreen(rect) else { return }
-        edge = dockEdge(on: screen)
-        var room = screen.frame.size
-        if edge != .minY { room.width -= rect.width }   // less room beside the Dock
-        let layout = Layout(windows: wins.map(\.frame.size), screen: room)
+        guard let (layout, scale) = arrange(wins, at: rect) else { return }
         let tiles: [TileView] = wins.indices.map { i in
             let w = wins[i]
             let t = TileView(info: w, appName: appName, appIcon: appIcon, frame: layout.tiles[i], image: layout.images[i])
@@ -108,11 +152,8 @@ final class Controller {
         followDock()
         if wasVisible { evaluate() }   // the mouse may have left the icon before the message arrived
 
-        captureTask?.cancel()
-        let reqs = tiles.map(\.request)
-        captureTask = Task { [weak self] in
-            await captureThumbs(reqs) { thumb in self?.deliver(thumb) }
-        }
+        if !fetched.isSuperset(of: wins.map(\.id)) { fetch(wins, layout, scale) }
+        fetched = []
     }
 
     // MARK: Big preview and closing
@@ -121,7 +162,7 @@ final class Controller {
     private func hover(_ t: TileView, _ on: Bool) {
         peekTask?.cancel()
         peekTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(on ? (self?.peek.isShowing == true ? 0 : 350) : 120))
+            try? await Task.sleep(for: .milliseconds(on ? (self?.peek.isShowing == true ? 0 : 280) : 120))
             guard !Task.isCancelled, let self else { return }
             guard on else { self.peek.end(flyBack: true); return }
             guard let top = NSScreen.screens.first?.frame.height else { return }
@@ -133,7 +174,9 @@ final class Controller {
             let req = ThumbRequest(id: t.info.id, pixelWidth: Int(f.width * px), pixelHeight: Int(f.height * px))
             await captureThumbs([req]) { [weak self] shot in
                 guard let self, !t.closing, self.panel.tiles.contains(t), t.isHovered else { return }
-                self.peek.show(shot.image, at: target, from: t.thumbOnScreen, on: screen)
+                var img = shot.image   // empty browser window (see deliver): the last good small image, a bit blurry, instead of a blank area
+                if t.info.state != .visible, let good = self.cache[t.info.id], looksEmpty(img), !looksEmpty(good) { img = good }
+                self.peek.show(img, at: target, from: t.thumbOnScreen, on: screen)
             }
         }
     }
@@ -202,7 +245,7 @@ final class Controller {
         guard link == nil, showingPID != nil else { return }
         let l = panel.root.displayLink(target: DisplayLinkTarget.shared, selector: #selector(DisplayLinkTarget.tick))
         DisplayLinkTarget.shared.onTick = { [weak self] in self?.tick() }
-        l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)   // 2 AX queries per frame are fine at 60 Hz
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)   // as fast as the Dock itself; one AX query costs 0.05 ms
         l.add(to: .main, forMode: .common)
         link = l
     }
@@ -216,8 +259,9 @@ final class Controller {
         panel.syncHover(NSEvent.mouseLocation)
         let moved = [rect.minX - iconRect.minX, rect.maxX - iconRect.maxX, rect.minY - iconRect.minY, rect.maxY - iconRect.maxY].contains { abs($0) > 0.25 }
         if !moved {
+            aim()   // catch up on the last position if it was just skipped
             stillTicks += 1
-            if stillTicks > 30 { stopFollowing() }   // sleep after ~0.25 s of rest; the next mouse move wakes it
+            if stillTicks > 60 { stopFollowing() }   // sleep after 0.5 s of rest (at 120 Hz); the next mouse move wakes it
             return
         }
         stillTicks = 0
@@ -232,7 +276,16 @@ final class Controller {
         }
         iconRect = rect
         if f.origin != panel.frame.origin { panel.setFrameOrigin(f.origin) }
-        panel.point(at: edge == .minY ? rect.midX : rect.midY)
+        aim()
+    }
+
+    /// Moves the arrow at most 60 times a second: at the screen edge every step redraws the glass. The panel itself keeps running at 120 Hz.
+    private var aimedAt = 0.0
+    private func aim() {
+        let now = CACurrentMediaTime()
+        guard now - aimedAt > 0.012 else { return }   // between one frame at 120 Hz (8.3 ms) and one at 60 Hz (16.7 ms)
+        aimedAt = now
+        panel.point(at: edge == .minY ? iconRect.midX : iconRect.midY)
     }
 
     /// Is the Dock bar fully on screen? (When hidden it lies beyond the edge.)
@@ -246,44 +299,57 @@ final class Controller {
         }
     }
 
-    private func deliver(_ t: Thumb) {
-        if cache[t.id] == nil { cacheOrder.append(t.id) }
-        cache[t.id] = t.image
-        if cacheOrder.count > 40 { cache[cacheOrder.removeFirst()] = nil }
-        panel.tiles.first { $0.info.id == t.id }?.setImage(t.image, animated: true)
-    }
-
     // MARK: Motion
 
+    /// The panel grows out of the tip of its arrow and shrinks back into it when hiding. The tip stays put and
+    /// nothing overshoots: both would run past the window edge and be cut off.
     private func enter() {
-        if !panel.isVisible || panel.alphaValue < 0.01 { panel.alphaValue = 0 }   // if it is fading out right now, continue from there
+        let fading = panel.isVisible && panel.alphaValue > 0.01   // already fading out: continue from there
+        if !fading { panel.alphaValue = 0 }
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { c in
-            c.duration = 0.16
+            c.duration = 0.12
             panel.animator().alphaValue = 1
         }
         guard let layer = panel.root.layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        // Scale around the tip of the arrow, wherever the layer's anchor is: the panel grows out of the icon.
-        let hang = CGPoint(x: panel.tip.x / layer.bounds.width, y: panel.tip.y / layer.bounds.height)
-        let push: CGVector = switch edge { case .minX: CGVector(dx: -16, dy: 0); case .maxX: CGVector(dx: 16, dy: 0); default: CGVector(dx: 0, dy: -16) }
-        let bx = (hang.x - layer.anchorPoint.x) * layer.bounds.width
-        let by = (hang.y - layer.anchorPoint.y) * layer.bounds.height
-        var m = CATransform3DMakeTranslation(-bx, -by, 0)
-        m = CATransform3DScale(m, 0.9, 0.9, 1)
-        m = CATransform3DTranslate(m, bx, by, 0)
-        let from = CATransform3DConcat(m, CATransform3DMakeTranslation(push.dx, push.dy, 0))
-        let a = CASpringAnimation(keyPath: "transform")
-        a.fromValue = NSValue(caTransform3D: from)
-        a.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-        a.mass = 1; a.stiffness = 300; a.damping = 24; a.initialVelocity = 0
-        a.duration = a.settlingDuration
-        layer.add(a, forKey: "enter")
+        layer.spring("transform", from: fading ? nil : NSValue(caTransform3D: shrunk(0.9, layer)), to: NSValue(caTransform3D: CATransform3DIdentity), stiffness: 440, damping: 42)
+    }
+
+    private func leave() {
+        guard let layer = panel.root.layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let a = CABasicAnimation(keyPath: "transform")
+        a.fromValue = NSValue(caTransform3D: (layer.presentation() ?? layer).transform)
+        a.toValue = NSValue(caTransform3D: shrunk(0.95, layer))
+        a.duration = 0.12
+        a.fillMode = .forwards; a.isRemovedOnCompletion = false   // until orderOut
+        layer.add(a, forKey: "transform")
+    }
+
+    // MARK: Motion
+    private func shrunk(_ s: CGFloat, _ layer: CALayer) -> CATransform3D {
+        let bx = panel.tip.x - layer.anchorPoint.x * layer.bounds.width, by = panel.tip.y - layer.anchorPoint.y * layer.bounds.height
+        return CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(bx, by, 0), s, s, 1), -bx, -by, 0)
+    }
+
+    /// Shown once, invisibly, shortly after launch: the first glass and the first window list from ScreenCaptureKit would otherwise slow down the first hover.
+    func warm() {
+        guard showingPID == nil, !panel.isVisible, let s = NSScreen.main else { return }
+        let size = CGSize(width: 200, height: 140)
+        let t = TileView(info: WinInfo(id: 0, title: " ", frame: .zero), appName: "", appIcon: NSApp.applicationIconImage, frame: CGRect(origin: CGPoint(x: 12, y: 12), size: size), image: size)
+        let token = fadeToken
+        panel.alphaValue = 0   // lets clicks through too; never set ignoresMouseEvents, or the panel swallows clicks beside the arrow afterwards
+        panel.show([t], frame: CGRect(x: s.frame.midX, y: s.frame.midY, width: 224, height: 172), edge: .minY, icon: s.frame.midX + 112, animated: false)
+        panel.orderFrontRegardless()
+        Task {
+            await captureThumbs([]) { _ in }
+            if showingPID == nil, fadeToken == token { panel.orderOut(nil) }
+        }
     }
 
     func hideNow() {
-        pendingShow?.cancel(); pendingShow = nil
+        cancelPending()
         hideWork?.cancel(); hideWork = nil
-        captureTask?.cancel(); captureTask = nil
+        captureTask?.cancel(); captureTask = nil; fetched = []
         endPeek(flyBack: false)
         removeMonitors()
         stopFollowing()
@@ -291,12 +357,13 @@ final class Controller {
         showingPID = nil
         fadeToken += 1
         let token = fadeToken
+        leave()
         NSAnimationContext.runAnimationGroup({ c in
             c.duration = 0.12
             panel.animator().alphaValue = 0
         }, completionHandler: {
             MainActor.assumeIsolated {
-                if self.fadeToken == token { self.panel.orderOut(nil) }
+                if self.fadeToken == token { self.panel.orderOut(nil); self.panel.root.layer?.removeAnimation(forKey: "transform") }
             }
         })
     }

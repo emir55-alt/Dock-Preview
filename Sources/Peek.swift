@@ -50,7 +50,7 @@ final class PeekWindow: NSWindow {
         home = m
         orderFrontRegardless()
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            l.spring("transform", from: NSValue(caTransform3D: home), to: NSValue(caTransform3D: CATransform3DIdentity))
+            l.spring("transform", from: NSValue(caTransform3D: home), to: NSValue(caTransform3D: CATransform3DIdentity), damping: 32)   // no overshoot: it lands exactly in its place
         }
         l.fade(from: 0, to: 1, 0.12)
         dim.fade(to: 1, 0.22)

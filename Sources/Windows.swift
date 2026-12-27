@@ -70,21 +70,33 @@ struct ThumbRequest: Sendable {
 /// ScreenCaptureKit. It can't do minimized, fullscreen or other Spaces (error -3811): SkyLight does those, last.
 @concurrent
 func captureThumbs(_ reqs: [ThumbRequest], deliver: @escaping @Sendable @MainActor (Thumb) -> Void) async {
+    struct Source: @unchecked Sendable { let window: SCWindow }   // only read
     let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
     var rest: [ThumbRequest] = []
-    for r in reqs {
-        if Task.isCancelled { return }
-        guard let w = content?.windows.first(where: { $0.windowID == r.id }) else { rest.append(r); continue }
-        let cfg = SCStreamConfiguration()
-        cfg.width = r.pixelWidth
-        cfg.height = r.pixelHeight
-        cfg.showsCursor = false
-        cfg.ignoreShadowsSingleWindow = true
-        let filter = SCContentFilter(desktopIndependentWindow: w)
-        if let img = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) {
-            if Task.isCancelled { return }
-            await deliver(Thumb(id: r.id, image: img))
-        } else { rest.append(r) }
+    await withTaskGroup(of: ThumbRequest?.self) { group in   // returns what failed
+        var running = 0
+        for r in reqs {
+            guard let w = content?.windows.first(where: { $0.windowID == r.id }) else { rest.append(r); continue }
+            let source = Source(window: w)
+            if running == 6 {   // ⌘Tab can hold 80 windows
+                running -= 1
+                if let done = await group.next(), let failed = done { rest.append(failed) }
+            }
+            running += 1
+            group.addTask {
+                if Task.isCancelled { return nil }
+                let cfg = SCStreamConfiguration()
+                cfg.width = r.pixelWidth
+                cfg.height = r.pixelHeight
+                cfg.showsCursor = false
+                cfg.ignoreShadowsSingleWindow = true
+                let filter = SCContentFilter(desktopIndependentWindow: source.window)
+                guard let img = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) else { return r }
+                if !Task.isCancelled { await deliver(Thumb(id: r.id, image: img)) }
+                return nil
+            }
+        }
+        for await failed in group { if let failed { rest.append(failed) } }
     }
     for r in rest {
         if Task.isCancelled { return }

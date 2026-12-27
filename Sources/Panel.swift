@@ -73,11 +73,6 @@ final class TileView: FlippedView {
     /// Where the image is on screen (start of the big preview).
     var thumbOnScreen: CGRect { window?.convertToScreen(convert(thumb.frame.insetBy(dx: (card.width - image.width) / 2, dy: (card.height - image.height) / 2), to: nil)) ?? .zero }
 
-    var request: ThumbRequest {
-        let sc = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        return ThumbRequest(id: info.id, pixelWidth: Int(image.width * sc), pixelHeight: Int(image.height * sc))
-    }
-
     func setImage(_ img: CGImage, animated: Bool) {
         CATransaction.begin()
         CATransaction.setAnimationDuration(animated ? 0.18 : 0)
