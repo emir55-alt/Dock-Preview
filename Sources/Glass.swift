@@ -27,5 +27,6 @@ nonisolated struct Bubble: Shape {
 
 struct PanelGlass: View {
     var shape: Bubble
-    var body: some View { Color.clear.glassEffect(.regular, in: shape) }
+    // macOS treats pure glass as transparent: clicks on the close button, title and margins went to the window behind. 1% black catches them.
+    var body: some View { shape.fill(.black.opacity(0.01)).glassEffect(.regular, in: shape) }
 }

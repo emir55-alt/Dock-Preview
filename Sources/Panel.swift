@@ -202,7 +202,11 @@ final class PreviewPanel: NSPanel {
     /// Tip of the arrow in the window, y up. Stops before the rounded corners.
     var tip: CGPoint {
         let end = Layout.radius + Bubble.half + 1
-        func along(_ from: CGFloat, _ length: CGFloat) -> CGFloat { min(max(icon - from, end), max(length - end, end)) }
+        func along(_ from: CGFloat, _ length: CGFloat) -> CGFloat {
+            // The window sits on whole points: while the panel is centered, keep the arrow exactly in the middle, or it jitters and every frame redraws the glass.
+            if abs(icon - from - length / 2) < 0.51 { return length / 2 }
+            return min(max(icon - from, end), max(length - end, end))
+        }
         return switch edge {
         case .minX: CGPoint(x: 0, y: along(frame.minY, frame.height))
         case .maxX: CGPoint(x: frame.width, y: along(frame.minY, frame.height))
