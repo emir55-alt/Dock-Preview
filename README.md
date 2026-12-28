@@ -92,7 +92,15 @@ Apple's ⌘Tab shows you apps. Dock Preview puts its own bar there, made of the 
 
 <img src="pictures/cmdtab.webp" width="100%" alt="⌘Tab opens a glass bar with nine window pictures. Tab moves the selection from Lisbon to Groceries, Bread and Tokyo. When ⌘ is let go, the Tokyo window comes to the front.">
 
-Keep ⌘ down and press W to close a window without leaving the bar, Q to quit its app or H to hide it. Apps without an open window sit at the end, as icons.
+Apps without an open window sit at the end, as icons. You can also use the arrow keys or click a picture.
+
+### Tidy up while you are there
+
+Keep ⌘ down. W closes the selected window, Q quits its app, H hides it, and H again brings it back. The bar stays open and closes the gap.
+
+<img src="pictures/cmdtab-keys.webp" width="100%" alt="In the open bar, W closes the shopping list, Q quits Postcards and its four windows disappear, H hides Letters until only its icon is left, and H again brings its windows back.">
+
+<sub>The keys at the bottom are drawn, so you can see what is pressed. They are not part of the app.</sub>
 
 ### Your Dock can live wherever it wants
 
