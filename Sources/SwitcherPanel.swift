@@ -158,7 +158,7 @@ final class SwitcherPanel: NSPanel {
 
     func setImage(_ img: CGImage, for id: CGWindowID) {
         guard let pic = cards[Int(id)]?.sublayers?.first(where: { $0.name == "pic" }) else { return }
-        CATransaction.begin(); CATransaction.setAnimationDuration(0.18)
+        CATransaction.begin(); CATransaction.setAnimationDuration(isVisible ? 0.18 : 0)
         pic.contents = img
         CATransaction.commit()
     }
@@ -191,26 +191,29 @@ final class SwitcherPanel: NSPanel {
 
     func appear() {
         token += 1
-        alphaValue = 0
+        alphaValue = 1   // at full strength at once, like Apple's bar: a fade would only delay it
+        root.layer?.removeAnimation(forKey: "opacity"); root.layer?.opacity = 1; hasShadow = true   // as vanish() left them
         orderFrontRegardless()
         displayIfNeeded()
         glass.dropFringe()
         invalidateShadow()
-        NSAnimationContext.runAnimationGroup { $0.duration = 0.12; animator().alphaValue = 1 }
         guard let l = root.layer, !calm else { return }
         let dx = (0.5 - l.anchorPoint.x) * l.bounds.width, dy = (0.5 - l.anchorPoint.y) * l.bounds.height   // around the center, wherever the anchor is
         var m = CATransform3DMakeTranslation(dx, dy, 0)
-        m = CATransform3DScale(m, 0.9, 0.9, 1)
+        m = CATransform3DScale(m, 0.95, 0.95, 1)
         m = CATransform3DTranslate(m, -dx, -dy, 0)
         l.spring("transform", from: NSValue(caTransform3D: m), to: NSValue(caTransform3D: CATransform3DIdentity), stiffness: 440, damping: 42)   // no overshoot: the window has no margin for it
     }
 
+    /// Fades the layer, not the window: a window fade waits for the main thread, and raising the chosen window keeps that busy
+    /// for 20 ms, or a second if the app hangs. The window's shadow can't fade along, so it goes first.
     func vanish() {
         token += 1
         let t = token
-        NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; animator().alphaValue = 0 }, completionHandler: {
-            MainActor.assumeIsolated { if self.token == t { self.orderOut(nil) } }
-        })
+        hasShadow = false
+        root.layer?.fade(to: 0, 0.12)
+        CATransaction.flush()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { MainActor.assumeIsolated { if self.token == t { self.orderOut(nil) } } }
     }
 
     fileprivate func index(at p: CGPoint) -> Int? { layout.cards.firstIndex { $0.insetBy(dx: -SwitcherLayout.gap / 2, dy: -SwitcherLayout.plate).contains(p) } }

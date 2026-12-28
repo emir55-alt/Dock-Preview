@@ -10,8 +10,10 @@ final class Switcher {
     private var selected = 0
     private var isOpen = false
     private var recent: [CGWindowID] = []           // last used first
+    private var front: CGWindowID?                  // what was in front when the bar was opened
     private var images: [CGWindowID: CGImage] = [:]  // from last time, shown at once
-    private var showWork: DispatchWorkItem?
+    private var showWork: DispatchWorkItem?   // set until the bar shows
+    private var filled = false                // the hidden bar already holds `items`
     private var captureTask: Task<Void, Never>?
     private var watchdog: Timer?
     private var mouseStart = CGPoint.zero
@@ -21,11 +23,11 @@ final class Switcher {
 
     init() {
         panel.onPoint = { [weak self] i in
-            guard let self, isOpen, i != selected, hypot(NSEvent.mouseLocation.x - mouseStart.x, NSEvent.mouseLocation.y - mouseStart.y) > 3 else { return }
+            guard let self, isOpen, showWork == nil, i != selected, hypot(NSEvent.mouseLocation.x - mouseStart.x, NSEvent.mouseLocation.y - mouseStart.y) > 3 else { return }
             choose(i)
         }
         panel.onPick = { [weak self] i in
-            guard let self, isOpen else { return }
+            guard let self, isOpen, showWork == nil else { return }   // until then the last bar may still be fading out under the mouse
             choose(i); CmdTab.close(); commit()
         }
     }
@@ -52,10 +54,16 @@ final class Switcher {
         if recent.count > 200 { recent.removeLast() }
     }
 
-    private func collect() -> [SwitcherItem] {
+    /// `noting`: also remembers the window in front, like noteFront(), but without asking for the window list twice.
+    private func collect(noting: Bool = false) -> [SwitcherItem] {
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }
         let byPID = Dictionary(apps.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
         let wins = listWindows(pids: Set(byPID.keys), limit: .max)
+        if noting {
+            let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            front = wins.first { $0.pid == pid && $0.state == .visible }?.id
+            if let front { touch(front) }
+        }
         let rank = Dictionary(uniqueKeysWithValues: recent.enumerated().map { ($1, $0) })
         let sorted = wins.enumerated().sorted { (rank[$0.element.id] ?? 1000 + $0.offset) < (rank[$1.element.id] ?? 1000 + $1.offset) }.map(\.element)
         let live = Set(wins.map(\.id)), busy = Set(wins.map(\.pid))
@@ -84,21 +92,27 @@ final class Switcher {
     }
 
     private func open(back: Bool) {
-        let front = noteFront()
-        items = collect()
+        let start = DispatchTime.now()
+        items = collect(noting: true)
         guard !items.isEmpty, let screen = screen() else { CmdTab.close(); return }
         isOpen = true
         let next = items.count > 1 && front != nil && items[0].win?.id == front ? 1 : 0
         selected = back ? items.count - 1 : next
         mouseStart = NSEvent.mouseLocation
         capture(screen)
-        // A quick tap only switches, without the bar flashing up (like Apple's).
+        // Built while waiting, so nothing is left to do when it shows. Not while the last bar is still fading out: that one would change.
+        // Selects nothing yet: VoiceOver would announce it on a quick tap too.
+        filled = !panel.isVisible
+        if filled { panel.fill(items, selected: -1, on: screen, images: images) }
+        // A quick tap only switches, without the bar flashing up (like Apple's, which waits 0.2 s). Shorter feels faster, but slower taps would flash.
         let work = DispatchWorkItem { MainActor.assumeIsolated {
-            self.panel.fill(self.items, selected: self.selected, on: screen, images: self.images)
+            self.showWork = nil
+            if !self.filled { self.panel.orderOut(nil); self.panel.fill(self.items, selected: -1, on: screen, images: self.images) }
+            self.panel.select(self.selected, animated: false)
             self.panel.appear()
         } }
         showWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: start + 0.08, execute: work)
         // If the release of ⌘ gets lost, the bar would stay open and swallow every key.
         var missing = 0
         watchdog = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
@@ -133,7 +147,7 @@ final class Switcher {
     }
     private func choose(_ i: Int) {
         selected = i
-        if panel.isVisible { panel.select(i, animated: true) }
+        if showWork == nil { panel.select(i, animated: true) }
     }
 
     private func close() {
