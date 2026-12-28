@@ -6,6 +6,7 @@ struct SwitcherItem {
     let win: WinInfo?   // nil = app without an open window
     var key: Int { win.map { Int($0.id) } ?? -Int(app.processIdentifier) }
     var title: String { win.flatMap { $0.title.isEmpty ? nil : $0.title } ?? app.localizedName ?? "" }
+    var ratio: CGFloat? { win.map { $0.frame.width / max(1, $0.frame.height) } }
 }
 
 /// Clear glass like Apple's ⌘Tab bar: sharp in the middle, light bends only at the edge. The public styles (.clear, .regular)
@@ -92,7 +93,7 @@ final class SwitcherPanel: NSPanel {
     func fill(_ new: [SwitcherItem], selected: Int, on screen: NSScreen, images: [CGWindowID: CGImage]) {
         let before = isVisible ? Dictionary(uniqueKeysWithValues: zip(items.map(\.key), layout.cards)) : [:], oldSize = layout.size
         items = new
-        layout = SwitcherLayout(ratios: new.map { $0.win.map { $0.frame.width / max(1, $0.frame.height) } }, screen: screen.frame.size)
+        layout = SwitcherLayout(ratios: new.map(\.ratio), screen: screen.frame.size)
         let f = CGRect(x: (screen.frame.midX - layout.size.width / 2).rounded(), y: (screen.frame.midY - layout.size.height / 2).rounded(),
                        width: layout.size.width, height: layout.size.height)
         let dx = (layout.size.width - oldSize.width) / 2, dy = (layout.size.height - oldSize.height) / 2   // both bars are centered: convert old positions to the new one

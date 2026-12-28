@@ -124,10 +124,15 @@ final class Switcher {
     }
 
     private func capture(_ screen: NSScreen) {
-        let h = 200 * screen.backingScaleFactor   // the tallest picture in the bar
+        // Exactly the pixels the bar shows: all pictures are equally high, and a very wide window fills its card's width.
+        let cards = SwitcherLayout(ratios: items.map(\.ratio), screen: screen.frame.size).cards
+        let h = (zip(items, cards).first { $0.0.win != nil }?.1.height ?? 0) * screen.backingScaleFactor
         var wins = items.compactMap(\.win)
         if let w = items[selected].win { wins.removeAll { $0.id == w.id }; wins.insert(w, at: 0) }
-        let reqs = wins.map { ThumbRequest(id: $0.id, pixelWidth: Int(h * $0.frame.width / max(1, $0.frame.height)), pixelHeight: Int(h)) }
+        let reqs = wins.map { w in
+            let ratio = w.frame.width / max(1, w.frame.height), wide = h * min(ratio, 1.8)
+            return ThumbRequest(id: w.id, pixelWidth: max(1, Int(wide)), pixelHeight: max(1, Int(wide / ratio)))
+        }
         captureTask = Task { [weak self] in
             await captureThumbs(reqs) { t in
                 guard let self else { return }
