@@ -97,7 +97,7 @@ final class SwitcherPanel: NSPanel {
                        width: layout.size.width, height: layout.size.height)
         let dx = (layout.size.width - oldSize.width) / 2, dy = (layout.size.height - oldSize.height) / 2   // both bars are centered: convert old positions to the new one
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        let plateAt = (plate.presentation() ?? plate).position
+        let plateAt = plate.position
         caption.frame = caption.frame.offsetBy(dx: dx, dy: dy)
         cards.values.forEach { $0.removeFromSuperlayer() }
         cards = [:]
@@ -128,7 +128,8 @@ final class SwitcherPanel: NSPanel {
     private func card(_ item: SwitcherItem, _ r: CGRect, _ scale: CGFloat, image: CGImage?) -> CALayer {
         let l = CALayer(), pic = CALayer(), icon = CALayer()
         l.frame = r
-        icon.contents = item.app.icon?.cgImage(forProposedRect: nil, context: nil, hints: [.ctm: NSAffineTransform(transform: AffineTransform(scale: 4))])
+        // 128 pixels next to a picture, 256 where the icon fills the card
+        icon.contents = item.app.icon?.cgImage(forProposedRect: nil, context: nil, hints: [.ctm: NSAffineTransform(transform: AffineTransform(scale: item.win == nil ? 8 : 4))])
         icon.contentsGravity = .resizeAspect
         icon.contentsScale = scale
         guard item.win != nil else {
@@ -141,7 +142,6 @@ final class SwitcherPanel: NSPanel {
         pic.contents = image
         pic.contentsGravity = .resizeAspect
         pic.contentsScale = scale
-        pic.minificationFilter = .trilinear
         pic.cornerRadius = SwitcherLayout.corner; pic.cornerCurve = .continuous
         pic.masksToBounds = true
         pic.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
@@ -150,6 +150,7 @@ final class SwitcherPanel: NSPanel {
         let s = min(34, (r.height * 0.4).rounded()), m = min(7, (r.height * 0.08).rounded())
         icon.frame = CGRect(x: m, y: r.height - s - m, width: s, height: s)
         icon.shadowOpacity = 0.45; icon.shadowRadius = 4; icon.shadowOffset = CGSize(width: 0, height: 1)
+        icon.shouldRasterize = true; icon.rasterizationScale = scale   // blur each shadow once, not on every frame of the opening
         l.addSublayer(pic)
         l.addSublayer(icon)
         return l
@@ -172,20 +173,17 @@ final class SwitcherPanel: NSPanel {
         let w = min(ceil(caption.intrinsicContentSize.width) + 4, layout.size.width - 2 * SwitcherLayout.pad)
         let x = min(max(r.midX - w / 2, SwitcherLayout.pad), layout.size.width - SwitcherLayout.pad - w)
         caption.frame = CGRect(x: x.rounded(), y: layout.labelY[i], width: w, height: SwitcherLayout.label)
+        let was = (at: from ?? plate.position, size: plate.bounds.size, corner: plate.cornerRadius)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        plate.setValue(size, forKeyPath: "bounds.size"); plate.setValue(at, forKeyPath: "position"); plate.cornerRadius = corner
+        CATransaction.commit()
         if animated, !calm {
-            plate.spring("position", from: from.map { NSValue(point: $0) }, to: at, stiffness: 380, damping: 30)
-            plate.spring("bounds.size", to: size, stiffness: 380, damping: 30)
-            plate.spring("cornerRadius", to: corner, stiffness: 380, damping: 30)
-            let a = CASpringAnimation(keyPath: "position")   // the title travels with the plate
-            a.isAdditive = true
-            a.fromValue = NSValue(point: CGPoint(x: old.midX - caption.frame.midX, y: old.midY - caption.frame.midY)); a.toValue = NSValue(point: .zero)
-            a.stiffness = 380; a.damping = 30; a.duration = a.settlingDuration
-            caption.layer?.add(a, forKey: "slide")
+            plate.glide("position", from: NSValue(point: CGPoint(x: was.at.x - r.midX, y: was.at.y - r.midY)), to: NSValue(point: .zero))
+            plate.glide("bounds.size", from: NSValue(size: CGSize(width: was.size.width - r.width - 2 * p, height: was.size.height - r.height - 2 * p)), to: NSValue(size: .zero))
+            plate.glide("cornerRadius", from: was.corner - corner, to: CGFloat(0))
+            caption.layer?.glide("position", from: NSValue(point: CGPoint(x: old.midX - caption.frame.midX, y: old.midY - caption.frame.midY)), to: NSValue(point: .zero))   // the title travels with the plate
         } else {
-            plate.removeAllAnimations()
-            CATransaction.begin(); CATransaction.setDisableActions(true)
-            plate.setValue(size, forKeyPath: "bounds.size"); plate.setValue(at, forKeyPath: "position"); plate.cornerRadius = corner
-            CATransaction.commit()
+            plate.removeAllAnimations(); caption.layer?.removeAllAnimations()
         }
         NSAccessibility.post(element: self, notification: .announcementRequested,
                              userInfo: [.announcement: item.title, .priority: NSAccessibilityPriorityLevel.high.rawValue])
@@ -216,6 +214,18 @@ final class SwitcherPanel: NSPanel {
     }
 
     fileprivate func index(at p: CGPoint) -> Int? { layout.cards.firstIndex { $0.insetBy(dx: -SwitcherLayout.gap / 2, dy: -SwitcherLayout.plate).contains(p) } }
+}
+
+private extension CALayer {
+    /// Adds a spring on top of those still running, for a value that was already set. Quick steps flow into each other that way:
+    /// replacing the spring would stop the motion at every step.
+    func glide(_ key: String, from: Any, to zero: Any) {
+        let a = CASpringAnimation(keyPath: key)
+        a.isAdditive = true
+        a.fromValue = from; a.toValue = zero
+        a.stiffness = 380; a.damping = 30; a.duration = a.settlingDuration
+        add(a, forKey: nil)
+    }
 }
 
 private final class SwitcherCanvas: FlippedView {
