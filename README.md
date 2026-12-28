@@ -90,6 +90,8 @@ A cross appears when you point at a picture. Middle click works too. If the app 
 
 Apple's ⌘Tab shows you apps. Dock Preview puts its own bar there, made of the same clear glass, with a picture of every window from every app and every Space. The last one you used comes first, so a quick tap on ⌘Tab takes you back and forth between two windows, even if both belong to the same app.
 
+<img src="pictures/cmdtab.webp" width="100%" alt="⌘Tab opens a glass bar with nine window pictures. Tab moves the selection from Lisbon to Groceries, Bread and Tokyo. When ⌘ is let go, the Tokyo window comes to the front.">
+
 Keep ⌘ down and press W to close a window without leaving the bar, Q to quit its app or H to hide it. Apps without an open window sit at the end, as icons.
 
 ### Your Dock can live wherever it wants
