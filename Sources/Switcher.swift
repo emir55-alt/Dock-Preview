@@ -14,6 +14,7 @@ final class Switcher {
     private var images: [CGWindowID: CGImage] = [:]  // from last time, shown at once
     private var showWork: DispatchWorkItem?   // set until the bar shows
     private var filled = false                // the hidden bar already holds `items`
+    private var leaving: NSRunningApplication?   // just quit or hidden with Q or H: letting go of ⌘ must not bring it back
     private var captureTask: Task<Void, Never>?
     private var watchdog: Timer?
     private var mouseStart = CGPoint.zero
@@ -87,6 +88,8 @@ final class Switcher {
         case .right: step(1, wrap: true)
         case .cancel: close()
         case .close: closeSelected()
+        case .quit: quitSelected()
+        case .hide: hideSelected()
         case .release: commit()
         }
     }
@@ -151,13 +154,13 @@ final class Switcher {
         choose((i + items.count) % items.count)
     }
     private func choose(_ i: Int) {
-        selected = i
+        selected = i; leaving = nil
         if showWork == nil { panel.select(i, animated: true) }
     }
 
     private func close() {
         guard isOpen else { return }
-        isOpen = false
+        isOpen = false; leaving = nil
         showWork?.cancel(); showWork = nil
         captureTask?.cancel(); captureTask = nil
         watchdog?.invalidate(); watchdog = nil
@@ -166,9 +169,9 @@ final class Switcher {
 
     private func commit() {
         guard isOpen else { return }
-        let item = items.indices.contains(selected) ? items[selected] : nil
+        let item = items.indices.contains(selected) ? items[selected] : nil, left = leaving
         close()
-        guard let item else { return }
+        guard let item, item.app != left else { return }
         let pid = item.app.processIdentifier
         if let w = item.win {
             touch(w.id)
@@ -194,11 +197,44 @@ final class Switcher {
             log("⌘Tab close id \(w.id): button \(pressed), gone \(gone)")
             guard isOpen, let at = items.firstIndex(where: { $0.win?.id == w.id }) else { return }
             guard gone else { selected = at; CmdTab.close(); commit(); return }
-            let current = items[selected].key
-            items = collect()
-            guard !items.isEmpty, let screen = screen() else { CmdTab.close(); close(); return }
-            selected = items.firstIndex { $0.key == current } ?? min(at, items.count - 1)
-            if panel.isVisible { panel.fill(items, selected: selected, on: screen, images: images) }
+            refresh(at)
+        }
+    }
+
+    /// Lists the windows again after some are gone. The selection stays on its window, else on `app`, else moves to what is now at `at`.
+    private func refresh(_ at: Int, app: NSRunningApplication? = nil) {
+        let current = items[selected].key
+        items = collect()
+        guard !items.isEmpty, let screen = screen() else { CmdTab.close(); close(); return }
+        selected = items.firstIndex { $0.key == current } ?? items.firstIndex { $0.app == app } ?? min(at, items.count - 1)
+        if showWork == nil { panel.fill(items, selected: selected, on: screen, images: images) } else { filled = false }
+        captureTask?.cancel(); capture(screen)   // fewer windows, bigger pictures
+    }
+
+    /// Q, like Apple's bar. An app that asks about unsaved changes simply stays in the bar.
+    private func quitSelected() {
+        guard isOpen, items.indices.contains(selected), case let app = items[selected].app, app.bundleIdentifier != "com.apple.finder" else { return }
+        app.terminate(); leaving = app
+        refresh(app) { app.isTerminated }
+    }
+    /// H, like Apple's bar: hides the app, or brings a hidden one back.
+    private func hideSelected() {
+        guard isOpen, items.indices.contains(selected) else { return }
+        let app = items[selected].app, hide = !app.isHidden
+        _ = hide ? app.hide() : app.unhide()
+        leaving = hide ? app : nil
+        refresh(app) { app.isHidden == hide }
+    }
+    private func refresh(_ app: NSRunningApplication, when done: @escaping @MainActor () -> Bool) {
+        Task {
+            var waits = 0
+            while isOpen, !done() {
+                try? await Task.sleep(for: .milliseconds(80))
+                waits += 1
+                if waits == 12, leaving == app { leaving = nil }   // still there after a second: it asks about unsaved changes, so letting go shows it
+            }
+            guard isOpen else { return }
+            refresh(items[..<selected].count { $0.app != app }, app: app)
         }
     }
 }

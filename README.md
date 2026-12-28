@@ -84,7 +84,7 @@ A cross appears when you point at a picture. Middle click works too. If the app 
 
 Apple's ⌘Tab shows you apps. Dock Preview puts its own bar there, made of the same clear glass, with a picture of every window from every app and every Space. The last one you used comes first, so a quick tap on ⌘Tab takes you back and forth between two windows, even if both belong to the same app.
 
-Keep ⌘ down and press W to close a window without leaving the bar. Apps without an open window sit at the end, as icons.
+Keep ⌘ down and press W to close a window without leaving the bar, Q to quit its app or H to hide it. Apps without an open window sit at the end, as icons.
 
 ### Your Dock can live wherever it wants
 
@@ -111,9 +111,10 @@ Keep ⌘ down and press W to close a window without leaving the bar. Apps withou
 | Click the cross, or middle click | The window closes |
 | Move away | Everything is as it was |
 | ⌘Tab, quickly | Back to the window you used before |
-| Hold ⌘, press Tab | The bar with all windows. Tab again for the next one, ⇧Tab to go back, or use the arrow keys |
+| Hold ⌘, press Tab | The bar with all windows. Tab again for the next one, ⇧Tab or ` to go back, or use the arrow keys |
 | Let go of ⌘, or click a picture | That window comes to the front |
 | W, while the bar is open | The selected window closes, the bar stays |
+| Q or H, while the bar is open | The app of the selected window quits or hides, the bar stays. H again brings it back |
 | Esc, while the bar is open | Nothing happened |
 | Open Dock Preview a second time | A small dialog with **Open at login** and **Quit** |
 
