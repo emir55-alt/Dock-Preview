@@ -108,6 +108,12 @@ Keep ⌘ down. W closes the selected window, Q quits its app, H hides it, and H 
 |---|---|
 | <img src="pictures/left.webp" alt="The Dock is on the left edge, the panel opens to its right."> | <img src="pictures/right.webp" alt="The Dock is on the right edge, the panel opens to its left."> |
 
+### Start with your Mac, or quit
+
+Open Dock Preview a second time and this small dialog appears. That is all the settings there are.
+
+<img src="pictures/dialog.webp" width="100%" alt="A small dialog says Dock Preview is running. It has a checkbox for Open at login and the buttons Done and Quit Dock Preview.">
+
 ### And the small things
 
 - Made of the same Liquid Glass as the rest of macOS, with a small arrow that points at the icon.
