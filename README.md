@@ -59,6 +59,12 @@ If you'd rather not trust a stranger's zip, good instinct. [Build it yourself](#
 
 ## What it does
 
+### Point at an icon and see its windows
+
+Every window of that app, with its title, right above the Dock. Minimized, fullscreen or on another Space, they are all there. Pictures keep the shape of their window, so a tall window gets a tall picture. Click one and that window comes to the front.
+
+<img src="pictures/windows.webp" width="100%" alt="The cursor points at the Letters icon in the Dock. A glass panel above it shows three windows with their titles: Dear Landlord, Novel, Chapter 1 and Groceries. The narrow shopping list has a narrow picture.">
+
 ### Rest on a picture and see the real thing
 
 The window appears in full size, exactly where it is on your screen, and everything else steps back. Move away and it is gone. You looked, and nothing was rearranged.
@@ -95,7 +101,6 @@ Keep ⌘ down and press W to close a window without leaving the bar, Q to quit i
 ### And the small things
 
 - Made of the same Liquid Glass as the rest of macOS, with a small arrow that points at the icon.
-- Pictures keep the shape of their window. A tall window gets a tall picture.
 - The panel waits a blink before it opens, so it does not jump at you when you only pass by. Once it is open, moving to the next icon is instant.
 - Nothing is saved to disk. There is no network code in it. No account, no tracking, no update nagging.
 - Written in Swift with nothing but what macOS ships. No Electron. No packages.
